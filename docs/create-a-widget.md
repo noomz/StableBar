@@ -52,7 +52,7 @@ Add `events` to a script widget to refresh it on named events, alongside its int
 | Event | Sent when | `INFO` |
 | --- | --- | --- |
 | `frontApp` | The frontmost app changes | The app's name, or `Desktop` |
-| `workspace` | The focused workspace changes | The workspace's name; `SID` is its display number |
+| `workspace` | The focused workspace changes or, with AeroSpace, moves to another display | The workspace's name; `SID` is its display number |
 | `aerospaceMode` | Initial connection, binding-mode change or disconnect | The mode's name; empty on disconnect, stop or a source switch |
 | `wake` | The Mac wakes from sleep | Not set |
 | `yabai` | `StableBar --trigger yabai` runs, usually from a yabai signal; StableBar also refreshes its workspaces | The trigger's `INFO`, if any |

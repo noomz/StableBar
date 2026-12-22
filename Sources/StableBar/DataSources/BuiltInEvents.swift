@@ -9,7 +9,7 @@ enum BuiltInEvent: String, CaseIterable, Sendable {
     var trigger: String {
         switch self {
         case .frontApp: "The frontmost app changes"
-        case .workspace: "The focused workspace changes"
+        case .workspace: "The focused workspace changes or, with AeroSpace, moves to another display"
         case .aerospaceMode: "Initial connection, binding-mode change or disconnect"
         case .wake: "The Mac wakes from sleep"
         case .yabai: "`StableBar --trigger yabai` runs, usually from a yabai signal; StableBar also refreshes its workspaces"
