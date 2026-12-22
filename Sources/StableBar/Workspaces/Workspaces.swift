@@ -4,8 +4,8 @@ import os
 
 struct Workspace: Decodable, Identifiable, Sendable, Equatable {
     let name: String
-    let isFocused: Bool
-    let isVisible: Bool
+    var isFocused: Bool
+    var isVisible: Bool
     let monitor: Int
     var apps: [WorkspaceApp] = []
     var windows: [WorkspaceWindow] = []
@@ -75,8 +75,9 @@ struct WorkspaceWindow: Decodable, Identifiable, Sendable, Equatable {
 struct AeroSpaceEvent: Decodable, Sendable {
     let event: String?
     let mode: String?
+    let workspace: String?
 
-    enum CodingKeys: String, CodingKey { case event = "_event", mode }
+    enum CodingKeys: String, CodingKey { case event = "_event", mode, workspace }
 }
 
 enum WorkspaceSource: String, Codable, Sendable {
@@ -202,6 +203,23 @@ func workspaceSnapshot(workspaces: Data, windows: Data, focusedWindow: Int? = ni
         }
 }
 
+extension [Workspace] {
+    /// These workspaces after a switch to `name`, which shows it on its display in place of the one there; nil when
+    /// it isn't among them.
+    func switched(to name: String) -> [Workspace]? {
+        guard let target = first(where: { $0.name == name }) else { return nil }
+        return map { workspace in
+            var workspace = workspace
+            workspace.isFocused = workspace.name == name
+            if workspace.monitor == target.monitor { workspace.isVisible = workspace.isFocused }
+            if !workspace.isFocused {
+                for index in workspace.windows.indices { workspace.windows[index].isFocused = false }
+            }
+            return workspace
+        }
+    }
+}
+
 @MainActor @Observable
 final class WorkspaceStore {
     var source = WorkspaceSource.aerospace {
@@ -267,6 +285,8 @@ final class WorkspaceStore {
     private var refreshTask: Task<Void, Never>?
     private(set) var moveTask: Task<Void, Never>?
     private var refreshPending = false
+    /// The switch AeroSpace announced last, counted so a refresh can tell that one came while its queries ran.
+    @ObservationIgnored private var lastSwitch: (count: Int, workspace: String?) = (0, nil)
     private var stopping = false
     private var task: Task<Void, Never>?
     private var process: Process?
@@ -437,6 +457,10 @@ final class WorkspaceStore {
             connectionError = nil
             if !tracksWorkspaces { error = nil }
         } else {
+            if event.event == "focused-workspace-changed", tracksWorkspaces {
+                lastSwitch = (lastSwitch.count + 1, event.workspace)
+                if let switched = event.workspace.flatMap(workspaces.switched(to:)) { show(switched) }
+            }
             requestRefresh()
         }
     }
@@ -479,7 +503,8 @@ final class WorkspaceStore {
 
     private func refresh() async throws {
         let source = source
-        let snapshot: [Workspace]
+        let switchCount = lastSwitch.count
+        var snapshot: [Workspace]
         switch source {
         case .aerospace:
             let executable = try executable()
@@ -513,16 +538,30 @@ final class WorkspaceStore {
         }
         try Task.checkCancellation()
         guard source == self.source else { return }
-        let previousWorkspace = workspaces.first(where: \.isFocused)?.name
-        let previousVisible = Set(workspaces.filter(\.isVisible).map(\.name))
-        if workspaces != snapshot { workspaces = snapshot }
-        if previousWorkspace != workspaces.first(where: \.isFocused)?.name { onWorkspaceChange?() }
-        let currentVisible = Set(workspaces.filter(\.isVisible).map(\.name))
-        if source == .aerospace, previousVisible != currentVisible { onVisibleWorkspacesChange?(workspaces) }
+        // The queries may have answered from before a switch announced while they ran. When they don't list its
+        // workspace yet, ask again: callers read `workspaces` once this returns.
+        if source == .aerospace, lastSwitch.count != switchCount, let name = lastSwitch.workspace {
+            guard let switched = snapshot.switched(to: name) else { return try await refresh() }
+            snapshot = switched
+        }
+        show(snapshot)
         if reportedError != nil || failedDesktopShortcut != nil { error = nil }
         // Rift's subscription sends nothing when it connects, so a query that works while it runs is the first
         // sign it's back. Between attempts its process has exited, and the disconnect stays.
         if source == .rift, process?.isRunning == true { connectionError = nil }
+    }
+
+    private func show(_ snapshot: [Workspace]) {
+        let previousWorkspace = workspaces.first(where: \.isFocused)
+        let previousVisible = Set(workspaces.filter(\.isVisible).map(\.name))
+        if workspaces != snapshot { workspaces = snapshot }
+        let workspace = workspaces.first(where: \.isFocused)
+        // AeroSpace's event doesn't name the display, and `summon-workspace` changes it along with the focus.
+        if previousWorkspace?.name != workspace?.name || (source == .aerospace && previousWorkspace?.monitor != workspace?.monitor) {
+            onWorkspaceChange?()
+        }
+        let currentVisible = Set(workspaces.filter(\.isVisible).map(\.name))
+        if source == .aerospace, previousVisible != currentVisible { onVisibleWorkspacesChange?(workspaces) }
     }
 
     func select(_ workspace: Workspace) {
