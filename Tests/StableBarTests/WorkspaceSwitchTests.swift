@@ -59,6 +59,17 @@ import Testing
     #expect(fixture.focusChanges == ["2", "9"])
 }
 
+@Test @MainActor func aSwitchWithoutANameDoesNotMoveTheHighlightBack() async throws {
+    let fixture = try SwitchFixture()
+    defer { fixture.close() }
+    try fixture.receive(#"{"_event":"focus-changed","windowId":1,"workspace":"1"}"#)
+    try await fixture.queriesStart()
+    try fixture.receive(#"{"_event":"focused-workspace-changed","prevWorkspace":"1","workspace":"2"}"#)
+    try fixture.receive(#"{"_event":"focused-workspace-changed"}"#)
+    try await fixture.answerQueries(focused: "4", visible: ["1", "4"])
+    #expect(fixture.focusChanges == ["2", "4"])
+}
+
 @Test @MainActor func aWorkspaceSummonedToThisDisplayReportsTheDisplayItMovedTo() async throws {
     let fixture = try SwitchFixture()
     defer { fixture.close() }

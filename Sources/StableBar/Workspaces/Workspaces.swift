@@ -538,10 +538,10 @@ final class WorkspaceStore {
         }
         try Task.checkCancellation()
         guard source == self.source else { return }
-        // The queries may have answered from before a switch announced while they ran. When they don't list its
-        // workspace yet, ask again: callers read `workspaces` once this returns.
-        if source == .aerospace, lastSwitch.count != switchCount, let name = lastSwitch.workspace {
-            guard let switched = snapshot.switched(to: name) else { return try await refresh() }
+        // The queries may have answered from before a switch announced while they ran. When it has no name or they
+        // don't list its workspace yet, ask again: callers read `workspaces` once this returns.
+        if source == .aerospace, lastSwitch.count != switchCount {
+            guard let switched = lastSwitch.workspace.flatMap(snapshot.switched(to:)) else { return try await refresh() }
             snapshot = switched
         }
         show(snapshot)
